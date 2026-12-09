@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Photo Indexer</title>
+<script src="config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.min.js"></script>
+<script src="face-engine.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700;800&family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root { --bg:#f8f0e1; --paper:#fffaf1; --maroon:#7a1c1f; --maroon-d:#4a1115; --gold:#c9a15a; --gold2:#ecd49a; --text:#3a1012; --muted:#7d5a46;
+          --line:color-mix(in srgb, var(--gold) 50%, transparent); }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: Poppins, system-ui, sans-serif; background: var(--bg); color: var(--text); }
+  .wrap { max-width: 820px; margin: auto; padding: 24px 18px 60px; }
+  h1 { font: 800 28px Cinzel, serif; color: var(--maroon); margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 22px; }
+  .card { background: var(--paper); border: 1.5px solid var(--line); border-radius: 16px; padding: 18px 20px; margin-bottom: 14px; }
+  .card h2 { font: 800 17px Cinzel, serif; color: var(--maroon); margin: 0 0 10px; display: flex; gap: 10px; align-items: center; }
+  .num { width: 28px; height: 28px; border-radius: 50%; background: var(--maroon); color: var(--gold2); display: grid; place-items: center; font: 700 13px Poppins; flex: none; }
+  button, .btn { border: 0; border-radius: 10px; padding: 11px 16px; font: 700 14px Poppins, sans-serif; cursor: pointer; background: var(--maroon); color: var(--gold2); }
+  button.ghost { background: transparent; border: 1.5px solid var(--maroon); color: var(--maroon); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  input[type=text] { padding: 11px; border-radius: 10px; border: 1.5px solid var(--line); background: #fff; font: 15px Poppins; width: 100%; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  .hint { color: var(--muted); font-size: 13px; line-height: 1.6; }
+  .ok { color: #1d6b34; font-weight: 600; }
+  .bad { color: #b42318; font-weight: 600; }
+  .bar { height: 12px; background: #efe3cc; border-radius: 99px; overflow: hidden; margin: 12px 0 6px; }
+  .bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--maroon), var(--gold)); transition: width .2s; }
+  #log { font: 12px ui-monospace, monospace; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 10px; max-height: 220px; overflow: auto; white-space: pre-wrap; }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 10px; }
+  .stat { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 10px; text-align: center; }
+  .stat b { display: block; font: 800 24px Cinzel, serif; color: var(--maroon); }
+  .stat span { font-size: 12px; color: var(--muted); }
+  #preview { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; margin-top: 12px; }
+  #preview div { position: relative; }
+  #preview img { width: 100%; border-radius: 8px; display: block; }
+  #preview span { position: absolute; right: 4px; bottom: 4px; background: var(--maroon); color: var(--gold2); font-size: 11px; padding: 1px 6px; border-radius: 99px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>📸 Photo Indexer</h1>
+  <p class="sub">For organisers only. Prepares fest photos for the <b>Find My Photos</b> page. Everything runs on this laptop; nothing is uploaded.</p>
+
+  <div class="card" id="browserWarn" hidden>
+    <p class="bad">This tool needs <b>Google Chrome</b> or <b>Microsoft Edge</b> on a laptop/desktop (it saves files straight into a folder).</p>
+  </div>
+
+  <div class="card">
+    <h2><span class="num">1</span> Choose the output folder</h2>
+    <p class="hint">Pick the <b>photos</b> folder inside your website folder (the one you upload to GitHub). If it doesn't exist yet, create an empty folder named <b>photos</b> next to <code>index.html</code> and pick it. Photos you index later are <b>added</b> to what's already there.</p>
+    <div class="row"><button id="pickOut">Choose “photos” folder</button><span id="outInfo" class="hint"></span></div>
+  </div>
+
+  <div class="card">
+    <h2><span class="num">2</span> Add fest photos</h2>
+    <div class="row" style="margin-bottom:10px">
+      <div style="flex:1;min-width:220px"><input type="text" id="album" placeholder="Gallery name, e.g. Day 1 – Dance"></div>
+    </div>
+    <div class="row" style="margin-bottom:10px">
+      <div style="flex:1;min-width:220px"><input type="text" id="galleryUrl" placeholder="Pixieset gallery link (optional), e.g. https://yourname.pixieset.com/day1dance/"></div>
+    </div>
+    <label class="hint" style="display:flex;gap:8px;align-items:center;margin-bottom:12px"><input type="checkbox" id="smallPrev" checked>
+      Small previews (about 1000 px). Use this when the full-quality photos are on Pixieset: it fits 3–4× more photos on GitHub.</label>
+    <div class="row">
+      <label class="btn">Select photos<input type="file" id="files" accept="image/jpeg,image/png,image/webp" multiple hidden></label>
+      <label class="btn" style="background:transparent;border:1.5px solid var(--maroon);color:var(--maroon)">Select a whole folder<input type="file" id="folder" webkitdirectory multiple hidden></label>
+      <span id="queueInfo" class="hint"></span>
+    </div>
+    <p class="hint">Tip: pick the best shots. Blurry, very dark or duplicate photos only waste space. JPG/PNG only (convert iPhone HEIC first).</p>
+  </div>
+
+  <div class="card">
+    <h2><span class="num">3</span> Index</h2>
+    <div class="row"><button id="start" disabled>Start indexing</button><button id="stop" class="ghost" disabled>Pause</button><span id="modelInfo" class="hint"></span></div>
+    <div class="bar"><i id="bar"></i></div>
+    <div class="hint" id="status">Waiting…</div>
+    <div class="stats">
+      <div class="stat"><b id="stPhotos">0</b><span>photos in index</span></div>
+      <div class="stat"><b id="stFaces">0</b><span>faces found</span></div>
+      <div class="stat"><b id="stSize">0 MB</b><span>size of photos folder</span></div>
+    </div>
+    <div id="preview"></div>
+  </div>
+
+  <div class="card">
+    <h2><span class="num">4</span> Upload to GitHub</h2>
+    <p class="hint">When it says <b>Done</b>, upload the whole <b>photos</b> folder to GitHub (GitHub Desktop is easiest for many files, see the guide). Students can then use <b>Find My Photos</b>.</p>
+    <div id="log"></div>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const F = window.FEST || {};
+const BIG_SIDE = 1600, SMALL_SIDE = 1000, THUMB = 420, WORK_SIDE = 2000, MIN_FACE = 30;
+let outDir = null, thumbDir = null, index = null, faceBytes = [], queue = [], running = false;
+
+if (!window.showDirectoryPicker) { $('browserWarn').hidden = false; $('pickOut').disabled = true; }
+const log = t => { $('log').textContent += t + '\n'; $('log').scrollTop = 1e9; };
+
+/* ---------- output folder + existing index ---------- */
+$('pickOut').onclick = async () => {
+  try {
+    outDir = await showDirectoryPicker({ mode: 'readwrite', id: 'culfest-photos' });
+    thumbDir = await outDir.getDirectoryHandle('thumbs', { create: true });
+    index = { v: 1, q: 400, updated: '', photos: [], faces: [], albums: {} }; faceBytes = [];
+    try {
+      const j = JSON.parse(await (await (await outDir.getFileHandle('index.json')).getFile()).text());
+      const b = new Int8Array(await (await (await outDir.getFileHandle('faces.bin')).getFile()).arrayBuffer());
+      if (b.length !== j.faces.length * 512) throw new Error('index.json and faces.bin do not match');
+      index = j; index.albums = index.albums || {}; faceBytes = [b];
+      $('outInfo').innerHTML = `<span class="ok">✔ ${esc(outDir.name)}</span>: found ${j.photos.length} photos already indexed, new photos will be added.`;
+    } catch (e) {
+      if (e.name === 'NotFoundError') $('outInfo').innerHTML = `<span class="ok">✔ ${esc(outDir.name)}</span>: empty, a new index will be created.`;
+      else { $('outInfo').innerHTML = `<span class="bad">Problem reading the existing index: ${esc(e.message)}</span>`; outDir = null; }
+    }
+    refreshStats(); ready();
+  } catch (e) { if (e.name !== 'AbortError') alert(e.message); }
+};
+
+function addFiles(list) {
+  const imgs = [...list].filter(f => /\.(jpe?g|png|webp)$/i.test(f.name) && f.size > 20000);
+  queue = queue.concat(imgs);
+  $('queueInfo').textContent = queue.length + ' photo(s) ready';
+  ready();
+}
+$('files').onchange = e => addFiles(e.target.files);
+$('folder').onchange = e => addFiles(e.target.files);
+function ready() { $('start').disabled = !(outDir && queue.length) || running; }
+
+/* ---------- main loop ---------- */
+$('stop').onclick = () => { running = false; $('status').textContent = 'Pausing after this photo…'; };
+$('start').onclick = async () => {
+  running = true; $('start').disabled = true; $('stop').disabled = false;
+  try {
+    if (!FaceEngine.ready()) {
+      $('modelInfo').textContent = 'Loading face models…';
+      await FaceEngine.load('models/', p => $('modelInfo').textContent = 'Loading face models… ' + Math.round(p * 100) + '%');
+      $('modelInfo').textContent = '✔ Models ready';
+    }
+  } catch (e) { $('modelInfo').innerHTML = '<span class="bad">' + esc(e.message) + ' (is the models folder next to this file?)</span>'; running = false; ready(); return; }
+
+  const done = new Set(index.photos.map(p => p.o + '|' + p.s));
+  const album = $('album').value.trim(), gurl = $('galleryUrl').value.trim();
+  if (gurl && !/^https?:\/\//i.test(gurl)) { alert('The Pixieset link should start with https://'); running = false; ready(); return; }
+  if (gurl && !album) { alert('Please type a gallery name for this Pixieset link.'); running = false; ready(); return; }
+  if (album) { index.albums = index.albums || {}; index.albums[album] = gurl || index.albums[album] || ''; }
+  const total = queue.length; let i = 0, added = 0, t0 = performance.now();
+  while (running && queue.length) {
+    const file = queue.shift(); i++;
+    $('bar').style.width = (i / total * 100) + '%';
+    const eta = ((performance.now() - t0) / i) * (total - i) / 60000;
+    $('status').textContent = `Photo ${i} of ${total}: ${file.name}` + (i > 3 ? ` · about ${Math.ceil(eta)} min left` : '');
+    $('queueInfo').textContent = queue.length + ' photo(s) left';
+    if (done.has(file.name + '|' + file.size)) { log('skip (already indexed) ' + file.name); continue; }
+    try {
+      const r = await processPhoto(file, album);
+      done.add(file.name + '|' + file.size); added++;
+      log(`✔ ${r.f}  ←  ${file.name}  (${r.faces} face${r.faces === 1 ? '' : 's'})`);
+      if (added % 20 === 0) await saveIndex();
+    } catch (e) { log('✖ ' + file.name + ': ' + e.message); }
+  }
+  await saveIndex();
+  running = false; $('stop').disabled = true; ready();
+  $('status').innerHTML = queue.length ? 'Paused. Press Start to continue.' : `<span class="ok">Done!</span> Added ${added} photo(s). Now upload the <b>photos</b> folder to GitHub.`;
+};
+
+async function processPhoto(file, album) {
+  const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
+  // working copy (good detail for small faces)
+  const s = Math.min(1, WORK_SIDE / Math.max(bmp.width, bmp.height));
+  const work = document.createElement('canvas'); work.width = Math.round(bmp.width * s); work.height = Math.round(bmp.height * s);
+  const wc = work.getContext('2d'); wc.imageSmoothingQuality = 'high'; wc.drawImage(bmp, 0, 0, work.width, work.height); bmp.close && bmp.close();
+
+  const found = (await FaceEngine.detectThorough(work, 0.55))
+    .filter(f => Math.min(f.box[2] - f.box[0], f.box[3] - f.box[1]) >= MIN_FACE);
+  const n = index.photos.length + 1, name = 'p' + String(n).padStart(5, '0') + '.jpg';
+  const pi = index.photos.length;
+  const newBytes = new Int8Array(found.length * 512);
+  for (let k = 0; k < found.length; k++) {
+    const f = found[k];
+    newBytes.set(FaceEngine.quantize(await FaceEngine.embed(work, f.kps)), k * 512);
+    const [x1, y1, x2, y2] = f.box;
+    index.faces.push([pi, ...[x1 / work.width, y1 / work.height, (x2 - x1) / work.width, (y2 - y1) / work.height].map(v => +Math.max(0, v).toFixed(4))]);
+  }
+  // web-size photo + thumbnail
+  const big = $('smallPrev').checked ? await resized(work, SMALL_SIDE, 0.78) : await resized(work, BIG_SIDE, 0.82), small = await resized(work, THUMB, 0.72);
+  await writeFile(outDir, name, big); await writeFile(thumbDir, name, small);
+  faceBytes.push(newBytes);
+  index.photos.push({ f: name, o: file.name, s: file.size, w: work.width, h: work.height, a: album, n: found.length, kb: Math.round(big.size / 1024) });
+  refreshStats();
+  // preview (last 12)
+  const d = document.createElement('div'); d.innerHTML = `<img src="${URL.createObjectURL(small)}"><span>${found.length} 👤</span>`;
+  $('preview').prepend(d); while ($('preview').children.length > 12) $('preview').lastChild.remove();
+  return { f: name, faces: found.length };
+}
+
+function resized(canvas, side, q) {
+  const s = Math.min(1, side / Math.max(canvas.width, canvas.height));
+  const c = document.createElement('canvas'); c.width = Math.round(canvas.width * s); c.height = Math.round(canvas.height * s);
+  const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(canvas, 0, 0, c.width, c.height);
+  return new Promise(res => c.toBlob(res, 'image/jpeg', q));
+}
+async function writeFile(dir, name, data) {
+  const h = await dir.getFileHandle(name, { create: true }); const w = await h.createWritable();
+  await w.write(data); await w.close();
+}
+async function saveIndex() {
+  const all = new Int8Array(faceBytes.reduce((n, b) => n + b.length, 0)); let o = 0;
+  for (const b of faceBytes) { all.set(b, o); o += b.length; }
+  faceBytes = [all];
+  index.updated = new Date().toISOString();
+  await writeFile(outDir, 'faces.bin', all);
+  await writeFile(outDir, 'index.json', JSON.stringify(index));
+  log(`— saved index (${index.photos.length} photos, ${index.faces.length} faces)`);
+}
+function refreshStats() {
+  $('stPhotos').textContent = index.photos.length;
+  $('stFaces').textContent = index.faces.length;
+  const kb = index.photos.reduce((n, p) => n + (p.kb || 0) * 1.12, 0) + index.faces.length * 0.5;
+  $('stSize').textContent = (kb / 1024).toFixed(0) + ' MB';
+  $('stSize').style.color = kb / 1024 > 850 ? '#b42318' : '';
+}
+function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+</script>
+</body>
+</html>

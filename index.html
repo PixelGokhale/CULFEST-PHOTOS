@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>Find My Photos · Culfest 2026</title>
+<meta name="description" content="Scan your face to find your photos from Culfest 2026. Your face scan never leaves your phone.">
+<meta property="og:title" content="Find My Photos · Culfest 2026">
+<meta property="og:description" content="Scan your face to find all your Culfest 2026 photos.">
+<meta name="theme-color" content="#f8f0e1">
+<script src="config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="face-engine.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700;800&family=Poppins:wght@400;500;600;700&family=Tiro+Devanagari+Hindi&display=swap" rel="stylesheet">
+<style>
+  :root { --bg:#f8f0e1; --paper:#fffaf1; --maroon:#7a1c1f; --maroon-d:#4a1115; --gold:#c9a15a; --gold2:#ecd49a;
+          --text:#3a1012; --muted:#7d5a46; --line:color-mix(in srgb, var(--gold) 50%, transparent);
+          --goldgrad: linear-gradient(135deg, #f0d99a, var(--gold) 55%, #a97744); }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; font-family: Poppins, system-ui, sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; }
+  nav { position: sticky; top: 0; z-index: 10; background: color-mix(in srgb, var(--bg) 90%, transparent); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
+  nav .in { max-width: 1100px; margin: auto; padding: 0 16px; height: 60px; display: flex; align-items: center; justify-content: space-between; }
+  nav a { color: var(--maroon); text-decoration: none; font-weight: 600; font-size: 14px; }
+  .brand { display: flex; align-items: center; gap: 10px; font: 800 18px Cinzel, serif; }
+  .brand img { height: 40px; }
+  .wrap { max-width: 1100px; margin: auto; padding: 24px 16px 60px; }
+  h1 { font: 800 clamp(28px, 6vw, 44px) Cinzel, serif; color: var(--maroon); margin: 6px 0 4px; text-align: center; }
+  .lead { text-align: center; color: var(--muted); margin: 0 auto 24px; max-width: 560px; }
+  .card { background: var(--paper); border: 1.5px solid var(--line); border-radius: 20px; padding: 22px; max-width: 560px; margin: 0 auto 16px; box-shadow: 0 14px 40px rgba(74,17,21,.10); }
+  .steps3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 6px 0 18px; text-align: center; }
+  .steps3 div { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 12px 6px; font-size: 13px; color: var(--muted); }
+  .steps3 b { display: block; font-size: 26px; margin-bottom: 4px; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 100%; border: 0; cursor: pointer; font: 700 16px Poppins, sans-serif;
+         padding: 15px; border-radius: 14px; background: var(--maroon); color: var(--gold2); }
+  .btn.gold { background: var(--goldgrad); color: var(--maroon-d); }
+  .btn.ghost { background: transparent; border: 1.5px solid var(--maroon); color: var(--maroon); }
+  .btn:disabled { opacity: .5; cursor: wait; }
+  .small-link { display: block; text-align: center; margin-top: 12px; color: var(--maroon); font-size: 14px; cursor: pointer; text-decoration: underline; }
+  .privacy { font-size: 12.5px; color: var(--muted); text-align: center; margin-top: 14px; line-height: 1.6; }
+  .bar { height: 10px; background: #efe3cc; border-radius: 99px; overflow: hidden; margin: 14px 0 8px; }
+  .bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--maroon), var(--gold)); transition: width .2s; }
+  .center { text-align: center; }
+  .err { background: #fde8e8; color: #9b1c1c; border-radius: 12px; padding: 12px; font-size: 14px; margin-top: 12px; }
+
+  /* camera */
+  #cam { max-width: 480px; margin: auto; }
+  .camwrap { position: relative; border-radius: 24px; overflow: hidden; background: #000; aspect-ratio: 3/4; border: 3px solid var(--gold); }
+  .camwrap video { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); display: block; }
+  .oval { position: absolute; left: 50%; top: 46%; width: 62%; height: 62%; transform: translate(-50%, -50%); border-radius: 50%;
+          box-shadow: 0 0 0 9999px rgba(26,5,8,.55); border: 4px solid rgba(255,255,255,.85); transition: border-color .2s; }
+  .oval.good { border-color: #4ade80; }
+  .instr { position: absolute; left: 0; right: 0; bottom: 0; padding: 18px 14px 20px; text-align: center; color: #fff;
+           background: linear-gradient(transparent, rgba(0,0,0,.75)); font-weight: 700; font-size: 20px; }
+  .instr small { display: block; font-weight: 500; font-size: 13px; opacity: .85; margin-top: 4px; }
+  .arrow { position: absolute; top: 44%; font-size: 46px; color: #fff; text-shadow: 0 2px 10px rgba(0,0,0,.6); animation: nudge 1s ease-in-out infinite; }
+  .arrow.l { left: 6%; } .arrow.r { right: 6%; }
+  @keyframes nudge { 50% { transform: translateX(var(--dx, 0)); } }
+  .arrow.l { --dx: -8px; } .arrow.r { --dx: 8px; }
+  .chips { display: flex; justify-content: center; gap: 8px; margin: 14px 0; }
+  .chip { padding: 7px 14px; border-radius: 99px; border: 1.5px solid var(--line); background: var(--paper); font-size: 14px; font-weight: 600; color: var(--muted); }
+  .chip.on { border-color: var(--maroon); color: var(--maroon); }
+  .chip.done { background: #1d6b34; color: #fff; border-color: #1d6b34; }
+  .flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; transition: opacity .25s; }
+
+  /* results */
+  .reshead { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin: 10px 0 12px; }
+  .reshead h2 { font: 800 22px Cinzel, serif; color: var(--maroon); margin: 0; }
+  .reshead .acts { display: flex; gap: 8px; }
+  .reshead .acts .btn { width: auto; padding: 10px 14px; font-size: 14px; border-radius: 10px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+  @media (max-width: 480px) { .grid { grid-template-columns: repeat(3, 1fr); gap: 4px; } }
+  .grid button { padding: 0; border: 0; background: #e9dcc4; border-radius: 10px; overflow: hidden; aspect-ratio: 1; cursor: pointer; }
+  .grid img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  details.maybe { margin-top: 22px; }
+  details.maybe summary { cursor: pointer; font: 800 18px Cinzel, serif; color: var(--maroon); margin-bottom: 10px; }
+  .empty { text-align: center; color: var(--muted); padding: 30px 10px; }
+
+  /* lightbox */
+  #lb { position: fixed; inset: 0; background: rgba(20,4,6,.94); z-index: 50; display: flex; flex-direction: column; }
+  #lb .top { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; color: var(--gold2); font-size: 14px; }
+  #lb .top button, #lb .nav button { background: rgba(255,255,255,.12); color: #fff; border: 0; border-radius: 10px; padding: 10px 14px; font: 600 14px Poppins; cursor: pointer; }
+  #lb .img { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 0; padding: 0 8px; }
+  #lb img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 6px; }
+  #lb .nav { display: flex; justify-content: space-between; gap: 10px; padding: 12px; }
+  #lb .nav a { flex: 1; text-align: center; background: var(--goldgrad); color: var(--maroon-d); text-decoration: none; border-radius: 10px; padding: 11px; font-weight: 700; }
+  .galbar { background: var(--paper); border: 1.5px solid var(--line); border-radius: 14px; padding: 12px 14px; margin-bottom: 12px; }
+  .galbar b { display: block; font: 800 15px Cinzel, serif; color: var(--maroon); margin-bottom: 8px; }
+  .galbar a { display: inline-flex; gap: 6px; align-items: center; margin: 0 8px 8px 0; padding: 8px 12px; border-radius: 10px; text-decoration: none;
+              background: var(--maroon); color: var(--gold2); font-weight: 600; font-size: 14px; }
+  .galbar small { display: block; color: var(--muted); font-size: 12px; }
+  #lb .nav a.pix { background: transparent; color: var(--gold2); border: 1.5px solid var(--gold2); }
+  footer { text-align: center; color: var(--muted); font-size: 12.5px; padding: 20px; }
+</style>
+</head>
+<body>
+<nav><div class="in">
+  <a class="brand" id="homeLink" href="#"><img id="logo" alt="" hidden><span id="festName">Culfest</span></a>
+  <a id="backLink" href="#">← Back to website</a>
+</div></nav>
+
+<div class="wrap">
+  <h1>Find My Photos</h1>
+  <p class="lead">Scan your face and we'll find every photo you appear in from <span class="fname">Culfest</span>.</p>
+
+  <!-- 1. INTRO -->
+  <div class="card" id="intro">
+    <div class="steps3">
+      <div><b>🙂</b>Look straight</div>
+      <div><b>👈</b>Turn left</div>
+      <div><b>👉</b>Turn right</div>
+    </div>
+    <button class="btn" id="startBtn">📷 Start face scan</button>
+    <label class="small-link">No camera? Upload a clear selfie instead<input type="file" id="selfieFile" accept="image/*" hidden></label>
+    <div id="loadBox" hidden>
+      <div class="bar"><i id="loadBar"></i></div>
+      <div class="center" style="font-size:13px;color:var(--muted)" id="loadText">Getting ready…</div>
+    </div>
+    <div class="err" id="introErr" hidden></div>
+    <p class="privacy">🔒 <b>Your face scan never leaves your phone.</b> Matching happens on your device; nothing about your face is uploaded or saved.<br><span id="photoNote"></span></p>
+  </div>
+
+  <!-- 2. CAMERA -->
+  <div id="cam" hidden>
+    <div class="chips"><span class="chip" id="c0">Front</span><span class="chip" id="c1">Left</span><span class="chip" id="c2">Right</span></div>
+    <div class="camwrap">
+      <video id="video" playsinline muted autoplay></video>
+      <div class="oval" id="oval"></div>
+      <div class="arrow l" id="arL" hidden>⬅</div>
+      <div class="arrow r" id="arR" hidden>➡</div>
+      <div class="instr" id="instr">Starting camera…</div>
+      <div class="flash" id="flash"></div>
+    </div>
+    <div style="display:flex;gap:8px;margin-top:12px">
+      <button class="btn ghost" id="skipBtn" hidden>Skip this angle</button>
+      <button class="btn ghost" id="cancelBtn">Cancel</button>
+    </div>
+  </div>
+
+  <!-- 3. RESULTS -->
+  <div id="results" hidden>
+    <div class="reshead">
+      <h2 id="resTitle"></h2>
+      <div class="acts"><button class="btn gold" id="zipBtn">⬇ Download previews</button><button class="btn ghost" id="againBtn">↺ Scan again</button></div>
+    </div>
+    <div id="galBar" class="galbar" hidden></div>
+    <div class="grid" id="gridYes"></div>
+    <div class="empty" id="noneMsg" hidden>We couldn't find a confident match. Check “Might be you” below, or scan again in good light, facing the camera without glasses or a mask.</div>
+    <details class="maybe" id="maybeBox" hidden>
+      <summary id="maybeTitle"></summary>
+      <div class="grid" id="gridMaybe"></div>
+    </details>
+  </div>
+</div>
+
+<div id="lb" hidden>
+  <div class="top"><span id="lbCount"></span><button id="lbClose">✕ Close</button></div>
+  <div class="img"><img id="lbImg" alt=""></div>
+  <div class="nav"><button id="lbPrev">‹</button><a id="lbDl" download>⬇ Preview</a><a id="lbPix" target="_blank" rel="noopener" class="pix" hidden>Full quality on Pixieset ↗</a><button id="lbNext">›</button></div>
+</div>
+
+<footer id="foot"></footer>
+
+<script>
+const F = window.FEST || {};
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const STRICT = (F.FACE_MATCH && F.FACE_MATCH.strict) || 0.36;
+const MAYBE  = (F.FACE_MATCH && F.FACE_MATCH.maybe)  || 0.28;
+const BASE = 'photos/';
+
+$('festName').textContent = F.NAME || 'Culfest';
+if (F.MAIN_SITE_URL) { $('backLink').href = $('homeLink').href = F.MAIN_SITE_URL; } else { $('backLink').hidden = true; }
+document.querySelectorAll('.fname').forEach(e => e.textContent = F.NAME || 'the fest');
+if (F.LOGO) { $('logo').onload = () => $('logo').hidden = false; $('logo').src = F.LOGO; }
+$('photoNote').textContent = F.PHOTO_NOTE || '';
+$('foot').textContent = '© ' + (F.NAME || '') + (F.CREDIT ? ' · Designed & Developed by ' + F.CREDIT : '');
+const C = F.COLORS || {}, rs = document.documentElement.style;
+if (C.background) rs.setProperty('--bg', C.background); if (C.maroon) rs.setProperty('--maroon', C.maroon); if (C.gold) rs.setProperty('--gold', C.gold);
+
+/* ---------- loading models + photo index ---------- */
+let INDEX = null, Q8 = null;
+async function prepare() {
+  $('loadBox').hidden = false; $('introErr').hidden = true;
+  let pm = 0, pd = 0;
+  const show = () => { const p = pm * 0.7 + pd * 0.3; $('loadBar').style.width = (p * 100) + '%'; $('loadText').textContent = 'Getting ready… ' + Math.round(p * 100) + '% (first time only takes a moment)'; };
+  const dataP = (async () => {
+    const r = await fetch(BASE + 'index.json', { cache: 'no-cache' });
+    if (!r.ok) throw new Error('NO_PHOTOS');
+    INDEX = await r.json();
+    const b = await fetch(BASE + 'faces.bin', { cache: 'no-cache' });
+    if (!b.ok) throw new Error('NO_PHOTOS');
+    Q8 = new Int8Array(await b.arrayBuffer()); pd = 1; show();
+  })();
+  await Promise.all([FaceEngine.load('models/', p => { pm = p; show(); }), dataP]);
+  $('loadText').textContent = 'Ready';
+}
+function showErr(e) {
+  $('loadBox').hidden = true;
+  $('introErr').hidden = false;
+  $('introErr').innerHTML = e.message === 'NO_PHOTOS'
+    ? '📷 Photos are not uploaded yet. Please check back after the fest!'
+    : 'Something went wrong: ' + esc(e.message) + '. Check your internet and try again.';
+}
+
+/* ---------- camera scan ---------- */
+const STEPS = [
+  { name: 'Front', ok: y => Math.abs(y) < 0.15, say: 'Look straight at the camera', sub: 'Keep your face inside the oval', arrow: '' },
+  { name: 'Left',  ok: y => y > 0.22 && y < 0.9,  say: 'Slowly turn your head LEFT', sub: 'A little is enough', arrow: 'l' },
+  { name: 'Right', ok: y => y < -0.22 && y > -0.9, say: 'Now slowly turn RIGHT', sub: 'A little is enough', arrow: 'r' }
+];
+let stream = null, step = 0, scanning = false, hold = 0, selfies = [], stepStart = 0, stepShots = 0, skipReq = false;
+const frame = document.createElement('canvas');
+
+$('startBtn').onclick = async () => {
+  $('startBtn').disabled = true;
+  try { await prepare(); } catch (e) { $('startBtn').disabled = false; return showErr(e); }
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 960 } }, audio: false });
+  } catch (e) {
+    $('startBtn').disabled = false;
+    $('introErr').hidden = false;
+    $('introErr').innerHTML = 'Camera permission was blocked. Allow the camera for this site in your browser settings, or use <b>Upload a clear selfie</b> below.';
+    return;
+  }
+  $('intro').hidden = true; $('cam').hidden = false;
+  const v = $('video'); v.srcObject = stream; await v.play();
+  step = 0; selfies = []; hold = 0; scanning = true; setStep(0); loop();
+};
+
+function setStep(i) {
+  step = i; stepStart = performance.now(); hold = 0; stepShots = 0; skipReq = false;
+  [0, 1, 2].forEach(k => { $('c' + k).className = 'chip' + (k < i ? ' done' : k === i ? ' on' : ''); $('c' + k).textContent = (k < i ? '✓ ' : '') + STEPS[k].name; });
+  $('skipBtn').hidden = true;
+  if (i < 3) say(STEPS[i].say, STEPS[i].sub);
+}
+function say(t, s) {
+  $('instr').innerHTML = esc(t) + (s ? '<small>' + esc(s) + '</small>' : '');
+  const a = step < 3 ? STEPS[step].arrow : '';
+  $('arL').hidden = a !== 'l'; $('arR').hidden = a !== 'r';
+}
+
+async function loop() {
+  if (!scanning) return;
+  if (skipReq) return nextStep();
+  const v = $('video');
+  if (v.readyState >= 2 && v.videoWidth) {
+    frame.width = v.videoWidth; frame.height = v.videoHeight;
+    frame.getContext('2d').drawImage(v, 0, 0);
+    const faces = await FaceEngine.detect(frame, { size: 320, th: 0.6 });
+    const W = frame.width, H = frame.height;
+    const f = faces.sort((a, b) => (b.box[2] - b.box[0]) * (b.box[3] - b.box[1]) - (a.box[2] - a.box[0]) * (a.box[3] - a.box[1]))[0];
+    let good = false;
+    if (!f) say('Position your face in the oval', 'Make sure your face is well lit');
+    else {
+      const fw = f.box[2] - f.box[0], cx = (f.box[0] + f.box[2]) / 2 / W, cy = (f.box[1] + f.box[3]) / 2 / H;
+      const y = FaceEngine.yaw(f.kps);
+      if (fw < W * 0.2) say('Move a little closer', 'Fill the oval with your face');
+      else if (Math.abs(cx - 0.5) > 0.22 || Math.abs(cy - 0.46) > 0.25) say('Centre your face in the oval', '');
+      else if (STEPS[step].ok(y)) { good = true; say('Hold still…', ''); }
+      else say(STEPS[step].say, STEPS[step].sub);
+      if (good && ++hold >= 2) {
+        selfies.push(await FaceEngine.embed(frame, f.kps)); stepShots++;
+        flash();
+        if (stepShots >= (step === 0 ? 3 : 2)) return nextStep();
+        hold = 0;
+      } else if (!good) hold = 0;
+    }
+    $('oval').classList.toggle('good', good);
+    if (step > 0 && performance.now() - stepStart > 10000) $('skipBtn').hidden = false;
+  }
+  setTimeout(loop, 60);
+}
+function flash() { $('flash').style.opacity = .6; setTimeout(() => $('flash').style.opacity = 0, 120); try { navigator.vibrate && navigator.vibrate(30); } catch (_) {} }
+function nextStep() {
+  if (step < 2) { setStep(step + 1); setTimeout(loop, 400); }
+  else finishScan();
+}
+$('skipBtn').onclick = () => { skipReq = true; };
+$('cancelBtn').onclick = () => { stopCam(); $('cam').hidden = true; $('intro').hidden = false; $('startBtn').disabled = false; };
+function stopCam() { scanning = false; if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; }
+function finishScan() {
+  [0, 1, 2].forEach(k => { $('c' + k).className = 'chip done'; $('c' + k).textContent = '✓ ' + STEPS[k].name; });
+  say('Finding your photos…', ''); $('arL').hidden = $('arR').hidden = true;
+  stopCam();
+  setTimeout(() => { $('cam').hidden = true; match(selfies); }, 300);
+}
+
+/* ---------- selfie upload (no camera) ---------- */
+$('selfieFile').onchange = async e => {
+  const file = e.target.files[0]; if (!file) return;
+  $('startBtn').disabled = true;
+  try { await prepare(); } catch (err) { $('startBtn').disabled = false; return showErr(err); }
+  const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
+  const s = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+  frame.width = Math.round(bmp.width * s); frame.height = Math.round(bmp.height * s);
+  frame.getContext('2d').drawImage(bmp, 0, 0, frame.width, frame.height);
+  const faces = (await FaceEngine.detect(frame, { size: 640, th: 0.5 }))
+    .sort((a, b) => (b.box[2] - b.box[0]) - (a.box[2] - a.box[0]));
+  $('startBtn').disabled = false;
+  if (!faces.length) { $('introErr').hidden = false; $('introErr').textContent = 'No face found in that photo. Try a clear, front-facing selfie.'; return; }
+  $('intro').hidden = true;
+  match([await FaceEngine.embed(frame, faces[0].kps)]);
+};
+
+/* ---------- matching ---------- */
+let yes = [], maybe = [], lbList = [], lbI = 0;
+function match(sel) {
+  // average fingerprint as an extra, more stable template
+  const mean = new Float32Array(512); sel.forEach(e => e.forEach((v, i) => mean[i] += v));
+  let n = 0; mean.forEach(v => n += v * v); n = Math.sqrt(n) || 1; for (let i = 0; i < 512; i++) mean[i] /= n;
+  const temps = sel.concat([mean]);
+  const best = new Map();
+  INDEX.faces.forEach((fc, i) => {
+    let s = -1; for (const t of temps) s = Math.max(s, FaceEngine.simQ(t, Q8, i * 512));
+    const pi = fc[0]; if (!best.has(pi) || best.get(pi) < s) best.set(pi, s);
+  });
+  const ranked = [...best.entries()].sort((a, b) => b[1] - a[1]);
+  yes = ranked.filter(([, s]) => s >= STRICT).map(([pi]) => pi);
+  maybe = ranked.filter(([, s]) => s >= MAYBE && s < STRICT).map(([pi]) => pi).slice(0, 60);
+  renderResults();
+}
+function card(pi, list) {
+  const p = INDEX.photos[pi];
+  return `<button onclick="openLb(${list},${pi})"><img loading="lazy" src="${BASE}thumbs/${esc(p.f)}" alt="" onerror="this.parentNode.remove()"></button>`;
+}
+function renderResults() {
+  $('results').hidden = false;
+  $('resTitle').textContent = yes.length ? `We found ${yes.length} photo${yes.length === 1 ? '' : 's'} of you 🎉` : 'No confident matches';
+  $('gridYes').innerHTML = yes.map(pi => card(pi, 0)).join('');
+  $('noneMsg').hidden = yes.length > 0;
+  $('zipBtn').hidden = yes.length === 0;
+  // which Pixieset galleries they appear in
+  const albums = (INDEX && INDEX.albums) || {}, count = {};
+  yes.forEach(pi => { const a = INDEX.photos[pi].a; if (a && albums[a]) count[a] = (count[a] || 0) + 1; });
+  const names = Object.keys(count);
+  $('galBar').hidden = !names.length;
+  $('galBar').innerHTML = names.length ? '<b>Full-quality photos on Pixieset</b>' + names.map(a =>
+    `<a href="${esc(albums[a])}" target="_blank" rel="noopener">${esc(a)} · ${count[a]} photo${count[a] === 1 ? '' : 's'} ↗</a>`).join('') +
+    '<small>The photos below are previews. Open your gallery to download the full-quality versions.</small>' : '';
+  $('maybeBox').hidden = maybe.length === 0;
+  $('maybeTitle').textContent = `Might be you (${maybe.length})`;
+  $('gridMaybe').innerHTML = maybe.map(pi => card(pi, 1)).join('');
+  if (!yes.length && maybe.length) $('maybeBox').open = true;
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+$('againBtn').onclick = () => { $('results').hidden = true; $('intro').hidden = false; $('startBtn').disabled = false; $('selfieFile').value = ''; };
+
+/* ---------- lightbox ---------- */
+function openLb(which, pi) { lbList = which ? maybe : yes; lbI = lbList.indexOf(pi); $('lb').hidden = false; showLb(); }
+function showLb() {
+  const p = INDEX.photos[lbList[lbI]];
+  $('lbImg').src = BASE + p.f; $('lbDl').href = BASE + p.f; $('lbDl').download = 'Culfest_' + p.f;
+  $('lbCount').textContent = (lbI + 1) + ' / ' + lbList.length + (p.a ? ' · ' + p.a : '');
+  const url = p.a && INDEX.albums && INDEX.albums[p.a];
+  $('lbPix').hidden = !url; if (url) $('lbPix').href = url;
+}
+$('lbClose').onclick = () => $('lb').hidden = true;
+$('lbPrev').onclick = () => { lbI = (lbI - 1 + lbList.length) % lbList.length; showLb(); };
+$('lbNext').onclick = () => { lbI = (lbI + 1) % lbList.length; showLb(); };
+document.addEventListener('keydown', e => { if ($('lb').hidden) return; if (e.key === 'Escape') $('lbClose').click(); if (e.key === 'ArrowLeft') $('lbPrev').click(); if (e.key === 'ArrowRight') $('lbNext').click(); });
+
+/* ---------- download all (zip) ---------- */
+$('zipBtn').onclick = async () => {
+  const btn = $('zipBtn'), label = btn.textContent; btn.disabled = true;
+  try {
+    const zip = new JSZip(); let k = 0;
+    for (const pi of yes) {
+      const p = INDEX.photos[pi];
+      btn.textContent = `Preparing ${++k}/${yes.length}…`;
+      const r = await fetch(BASE + p.f); if (r.ok) zip.file('Culfest_' + p.f, await r.blob());
+    }
+    btn.textContent = 'Zipping…';
+    const blob = await zip.generateAsync({ type: 'blob' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'My_Culfest_Photos.zip'; a.click();
+  } catch (e) { alert('Download failed: ' + e.message); }
+  btn.disabled = false; btn.textContent = label;
+};
+</script>
+</body>
+</html>
