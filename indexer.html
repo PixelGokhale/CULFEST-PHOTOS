@@ -8,6 +8,7 @@
 <script src="config.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.min.js"></script>
 <script src="face-engine.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700;800&family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
   :root { --bg:#f8f0e1; --paper:#fffaf1; --maroon:#7a1c1f; --maroon-d:#4a1115; --gold:#c9a15a; --gold2:#ecd49a; --text:#3a1012; --muted:#7d5a46;
@@ -100,13 +101,27 @@ const F = window.FEST || {};
 const BIG_SIDE = 1600, SMALL_SIDE = 1000, THUMB = 420, WORK_SIDE = 2000, MIN_FACE = 30;
 let outDir = null, thumbDir = null, index = null, faceBytes = [], queue = [], running = false;
 
-if (!window.showDirectoryPicker) { $('browserWarn').hidden = false; $('pickOut').disabled = true; }
+// Browsers that can't save into a folder (Brave, Firefox, Safari, phones) use download mode: results come as one ZIP
+const DOWNLOAD_MODE = !window.showDirectoryPicker;
+let MEM = null;
+function memDir(path) { return { kind: 'directory', name: path.split('/').pop(),
+  async getDirectoryHandle(n) { return memDir(path + '/' + n); },
+  async getFileHandle(n, o) { const p = path + '/' + n; if (!(o && o.create) && !(p in MEM)) { const e = new Error('nf'); e.name = 'NotFoundError'; throw e; }
+    return { name: n, async getFile() { return new File([MEM[p]], n); },
+             async createWritable() { const parts = []; return { async write(d) { parts.push(d); }, async close() { MEM[p] = new Blob(parts); } }; } }; } }; }
+if (DOWNLOAD_MODE) {
+  $('pickOut').textContent = 'Start a new photo set';
+  document.querySelector('#pickOut').closest('.card').querySelector('.hint').innerHTML =
+    'Your browser can\'t save straight into a folder, so the results will <b>download as one ZIP file</b> at the end. ' +
+    'Unzip it and upload everything inside to the <b>photos</b> folder of your GitHub repo.';
+}
 const log = t => { $('log').textContent += t + '\n'; $('log').scrollTop = 1e9; };
 
 /* ---------- output folder + existing index ---------- */
 $('pickOut').onclick = async () => {
   try {
-    outDir = await showDirectoryPicker({ mode: 'readwrite', id: 'culfest-photos' });
+    if (DOWNLOAD_MODE) { MEM = {}; outDir = memDir('photos'); }
+    else outDir = await showDirectoryPicker({ mode: 'readwrite', id: 'culfest-photos' });
     thumbDir = await outDir.getDirectoryHandle('thumbs', { create: true });
     index = { v: 1, q: 400, updated: '', photos: [], faces: [], albums: {} }; faceBytes = [];
     try {
@@ -168,6 +183,7 @@ $('start').onclick = async () => {
   await saveIndex();
   running = false; $('stop').disabled = true; ready();
   $('status').innerHTML = queue.length ? 'Paused. Press Start to continue.' : `<span class="ok">Done!</span> Added ${added} photo(s). Now upload the <b>photos</b> folder to GitHub.`;
+  if (DOWNLOAD_MODE && !queue.length) await downloadZip();
 };
 
 async function processPhoto(file, album) {
@@ -209,6 +225,15 @@ function resized(canvas, side, q) {
 async function writeFile(dir, name, data) {
   const h = await dir.getFileHandle(name, { create: true }); const w = await h.createWritable();
   await w.write(data); await w.close();
+}
+async function downloadZip() {
+  $('status').innerHTML += '<br>Preparing your ZIP…';
+  const zip = new JSZip();
+  for (const [path, blob] of Object.entries(MEM)) zip.file(path.replace(/^photos\//, ''), blob);
+  const blob = await zip.generateAsync({ type: 'blob' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'photos-for-github.zip'; a.click();
+  $('status').innerHTML = `<span class="ok">Done!</span> <b>photos-for-github.zip</b> has downloaded. Unzip it, then in your GitHub repo open the <b>photos</b> folder → Add file → Upload files → drag in everything from the unzipped folder (including <b>thumbs</b>) → Commit.
+    <br><button onclick="downloadZip()" style="margin-top:8px">Download the ZIP again</button>`;
 }
 async function saveIndex() {
   const all = new Int8Array(faceBytes.reduce((n, b) => n + b.length, 0)); let o = 0;
